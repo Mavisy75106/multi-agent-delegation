@@ -1,0 +1,629 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>🤖 Multi-Agent 協作模擬器</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#0a0a1a;color:#e0e0e0;font-family:'Segoe UI',system-ui,sans-serif;overflow-x:hidden;min-height:100vh}
+.header{text-align:center;padding:24px 20px 16px;background:linear-gradient(135deg,#0a0a2e,#1a0a2e);border-bottom:1px solid #2a2a4a}
+.header h1{font-size:1.8rem;background:linear-gradient(90deg,#64ffda,#7c4dff,#ff6ec7);-webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text}
+.header p{color:#888;font-size:.9rem;margin-top:4px}
+.main{display:flex;gap:16px;padding:16px;max-width:1400px;margin:0 auto;flex-wrap:wrap}
+.panel{background:#12122a;border:1px solid #2a2a4a;border-radius:12px;padding:16px;flex:1;min-width:300px}
+.panel h2{font-size:1.1rem;margin-bottom:12px;color:#64ffda;display:flex;align-items:center;gap:8px}
+.panel h2 span{font-size:1.3rem}
+.agent-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:10px;margin-bottom:12px}
+.agent-card{background:#1a1a3a;border:1px solid #3a3a6a;border-radius:10px;padding:12px;text-align:center;cursor:grab;transition:all .3s;user-select:none;position:relative}
+.agent-card:hover{border-color:#64ffda;transform:translateY(-2px);box-shadow:0 4px 20px rgba(100,255,218,.15)}
+.agent-card.selected{border-color:#7c4dff;background:#1a1a4a;box-shadow:0 0 20px rgba(124,77,255,.3)}
+.agent-card .emoji{font-size:2rem;display:block;margin-bottom:4px}
+.agent-card .name{font-size:.75rem;color:#aaa}
+.agent-card .role{font-size:.65rem;color:#666;margin-top:2px}
+.agent-card .status{position:absolute;top:4px;right:4px;width:8px;height:8px;border-radius:50%}
+.agent-card .status.idle{background:#4a4a6a}
+.agent-card .status.working{background:#64ffda;animation:pulse 1s infinite}
+.agent-card .status.done{background:#4caf50}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.4}}
+.task-list{max-height:200px;overflow-y:auto;margin-bottom:12px}
+.task-item{background:#1a1a3a;border:1px solid #2a2a4a;border-radius:8px;padding:10px 12px;margin-bottom:6px;display:flex;align-items:center;gap:8px;transition:all .2s}
+.task-item:hover{border-color:#4a4a8a}
+.task-item .task-type{font-size:.65rem;padding:2px 6px;border-radius:4px;background:#2a2a4a;color:#888;white-space:nowrap}
+.task-item .task-name{flex:1;font-size:.8rem}
+.task-item .task-priority{width:6px;height:6px;border-radius:50%;flex-shrink:0}
+.task-item .task-priority.high{background:#ff6ec7}
+.task-item .task-priority.medium{background:#ffd54f}
+.task-item .task-priority.low{background:#64ffda}
+.controls{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.btn{padding:8px 16px;border:1px solid #3a3a6a;background:#1a1a3a;color:#e0e0e0;border-radius:8px;cursor:pointer;font-size:.8rem;transition:all .2s;display:flex;align-items:center;gap:4px}
+.btn:hover{border-color:#64ffda;background:#2a2a4a}
+.btn.primary{background:linear-gradient(135deg,#7c4dff,#64ffda);border:none;color:#000;font-weight:600}
+.btn.primary:hover{opacity:.9}
+.btn:disabled{opacity:.4;cursor:not-allowed}
+.simulation-area{flex:2;min-width:400px;display:flex;flex-direction:column}
+.canvas-container{position:relative;width:100%;height:500px;background:#0e0e24;border:1px solid #2a2a4a;border-radius:12px;overflow:hidden}
+.canvas-container canvas{width:100%;height:100%}
+.stats-bar{display:flex;gap:16px;padding:12px 16px;background:#12122a;border:1px solid #2a2a4a;border-radius:12px;margin-bottom:12px;flex-wrap:wrap}
+.stat{text-align:center;flex:1;min-width:80px}
+.stat .value{font-size:1.5rem;font-weight:700;background:linear-gradient(90deg,#64ffda,#7c4dff);-webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text}
+.stat .label{font-size:.7rem;color:#666;margin-top:2px}
+.event-log{max-height:160px;overflow-y:auto;font-size:.75rem;font-family:'Courier New',monospace;padding:8px;background:#0a0a1a;border:1px solid #1a1a3a;border-radius:8px;margin-top:8px}
+.log-entry{padding:2px 0;border-bottom:1px solid #1a1a2a;color:#888}
+.log-entry .time{color:#4a4a6a}
+.log-entry .agent{color:#7c4dff}
+.log-entry .task{color:#64ffda}
+.log-entry .system{color:#ffd54f}
+.progress-bar{width:100%;height:4px;background:#1a1a3a;border-radius:2px;margin-top:8px;overflow:hidden}
+.progress-bar .fill{height:100%;background:linear-gradient(90deg,#7c4dff,#64ffda);transition:width .5s;border-radius:2px}
+.modal-overlay{display:none;position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,.7);z-index:100;justify-content:center;align-items:center}
+.modal-overlay.show{display:flex}
+.modal{background:#12122a;border:1px solid #2a2a4a;border-radius:16px;padding:24px;max-width:500px;width:90%;max-height:80vh;overflow-y:auto}
+.modal h3{color:#64ffda;margin-bottom:16px;font-size:1.1rem}
+.form-group{margin-bottom:12px}
+.form-group label{display:block;font-size:.8rem;color:#888;margin-bottom:4px}
+.form-group select,.form-group input,.form-group textarea{width:100%;padding:8px 12px;background:#1a1a3a;border:1px solid #3a3a6a;border-radius:8px;color:#e0e0e0;font-size:.85rem}
+.form-group textarea{min-height:60px;resize:vertical}
+.form-actions{display:flex;gap:8px;justify-content:flex-end;margin-top:16px}
+.completion-banner{position:fixed;top:20px;left:50%;transform:translateX(-50%);background:linear-gradient(135deg,#4caf50,#64ffda);color:#000;padding:12px 24px;border-radius:12px;font-weight:700;z-index:200;display:none;animation:slideDown .5s ease}
+.completion-banner.show{display:block}
+@keyframes slideDown{from{top:-100px}to{top:20px}}
+.task-detail{background:#1a1a3a;border:1px solid #2a2a4a;border-radius:8px;padding:12px;margin-top:8px}
+.task-detail .detail-row{display:flex;justify-content:space-between;padding:4px 0;font-size:.8rem}
+.task-detail .detail-row .label{color:#666}
+.task-detail .detail-row .value{color:#e0e0e0}
+</style>
+</head>
+<body>
+<div class="header">
+<h1>🤖 Multi-Agent 協作模擬器</h1>
+<p>創建 Agent 團隊，指派任務，觀察協作過程</p>
+</div>
+
+<div class="stats-bar">
+<div class="stat"><div class="value" id="stat-agents">0</div><div class="label">Agent 數量</div></div>
+<div class="stat"><div class="value" id="stat-tasks">0</div><div class="label">任務數量</div></div>
+<div class="stat"><div class="value" id="stat-completed">0</div><div class="label">已完成</div></div>
+<div class="stat"><div class="value" id="stat-efficiency">0%</div><div class="label">協作效率</div></div>
+<div class="stat"><div class="value" id="stat-time">0s</div><div class="label">模擬時鐘</div></div>
+</div>
+
+<div class="main">
+<div class="panel" style="flex:1;min-width:280px">
+<h2><span>🤖</span> Agent 團隊</h2>
+<div class="agent-grid" id="agent-grid"></div>
+<div class="controls">
+<button class="btn" onclick="showAddAgent()">➕ 新增 Agent</button>
+<button class="btn" onclick="addRandomAgents(3)">🎲 隨機 3 個</button>
+<button class="btn" onclick="resetAll()">🔄 重置</button>
+</div>
+</div>
+
+<div class="panel" style="flex:1;min-width:280px">
+<h2><span>📋</span> 任務列表</h2>
+<div class="task-list" id="task-list"></div>
+<div class="controls">
+<button class="btn" onclick="showAddTask()">➕ 新增任務</button>
+<button class="btn" onclick="addRandomTasks(4)">🎲 隨機 4 個</button>
+<button class="btn primary" id="btn-start" onclick="startSimulation()" disabled>▶️ 開始模擬</button>
+</div>
+<div class="progress-bar" id="progress-bar"><div class="fill" id="progress-fill" style="width:0%"></div></div>
+</div>
+
+<div class="panel simulation-area">
+<h2><span>🌐</span> 協作視覺化</h2>
+<div class="canvas-container">
+<canvas id="sim-canvas"></canvas>
+</div>
+<div class="event-log" id="event-log"></div>
+</div>
+</div>
+
+<!-- Add Agent Modal -->
+<div class="modal-overlay" id="modal-agent">
+<div class="modal">
+<h3>🤖 新增 Agent</h3>
+<div class="form-group">
+<label>Agent 名稱</label>
+<input id="agent-name" placeholder="例如：CodeBot">
+</div>
+<div class="form-group">
+<label>角色類型</label>
+<select id="agent-role">
+<option value="researcher">🔍 研究員 (Researcher)</option>
+<option value="coder">💻 程式師 (Coder)</option>
+<option value="designer">🎨 設計師 (Designer)</option>
+<option value="manager">📊 經理 (Manager)</option>
+<option value="tester">🧪 測試員 (Tester)</option>
+<option value="writer">✍️ 作家 (Writer)</option>
+</select>
+</div>
+<div class="form-group">
+<label>技能等級 (1-10)</label>
+<input type="number" id="agent-skill" min="1" max="10" value="5">
+</div>
+<div class="form-actions">
+<button class="btn" onclick="closeModal('modal-agent')">取消</button>
+<button class="btn primary" onclick="confirmAddAgent()">新增</button>
+</div>
+</div>
+</div>
+
+<!-- Add Task Modal -->
+<div class="modal-overlay" id="modal-task">
+<div class="modal">
+<h3>📋 新增任務</h3>
+<div class="form-group">
+<label>任務名稱</label>
+<input id="task-name" placeholder="例如：開發新功能">
+</div>
+<div class="form-group">
+<label>任務類型</label>
+<select id="task-type">
+<option value="research">🔍 研究調查</option>
+<option value="coding">💻 程式開發</option>
+<option value="design">🎨 設計創作</option>
+<option value="testing">🧪 測試驗證</option>
+<option value="writing">✍️ 文件撰寫</option>
+<option value="review">👁️ 審查覆核</option>
+<option value="deploy">🚀 部署上線</option>
+</select>
+</div>
+<div class="form-group">
+<label>難度等級</label>
+<select id="task-difficulty">
+<option value="1">⭐ 簡單</option>
+<option value="2">⭐⭐ 中等</option>
+<option value="3">⭐⭐⭐ 困難</option>
+<option value="4">⭐⭐⭐⭐ 極難</option>
+</select>
+</div>
+<div class="form-group">
+<label>優先級</label>
+<select id="task-priority">
+<option value="high">🔴 高</option>
+<option value="medium">🟡 中</option>
+<option value="low">🟢 低</option>
+</select>
+</div>
+<div class="form-actions">
+<button class="btn" onclick="closeModal('modal-task')">取消</button>
+<button class="btn primary" onclick="confirmAddTask()">新增</button>
+</div>
+</div>
+</div>
+
+<div class="completion-banner" id="completion-banner">🎉 所有任務已完成！</div>
+
+<script>
+// === Seeded PRNG ===
+function createRNG(seed){let s=seed||12345;return()=>{s=(s*16807)%2147483647;return(s-1)/2147483646;}}
+const rng=createRNG(Date.now()%100000);
+
+// === Agent & Task Definitions ===
+const AGENT_CONFIGS={
+researcher:{emoji:'🔍',name:'研究員',color:'#7c4dff',speed:.8},
+coder:{emoji:'💻',name:'程式師',color:'#64ffda',speed:1.0},
+designer:{emoji:'🎨',name:'設計師',color:'#ff6ec7',speed:.7},
+manager:{emoji:'📊',name:'經理',color:'#ffd54f',speed:.6},
+tester:{emoji:'🧪',name:'測試員',color:'#ff7043',speed:.9},
+writer:{emoji:'✍️',name:'作家',color:'#26c6da',speed:.7}
+};
+
+const TASK_CONFIGS={
+research:{emoji:'🔍',name:'研究調查',compatible:['researcher','manager'],color:'#7c4dff'},
+coding:{emoji:'💻',name:'程式開發',compatible:['coder','researcher'],color:'#64ffda'},
+design:{emoji:'🎨',name:'設計創作',compatible:['designer','coder'],color:'#ff6ec7'},
+testing:{emoji:'🧪',name:'測試驗證',compatible:['tester','coder'],color:'#ff7043'},
+writing:{emoji:'✍️',name:'文件撰寫',compatible:['writer','researcher'],color:'#26c6da'},
+review:{emoji:'👁️',name:'審查覆核',compatible:['manager','tester','researcher'],color:'#ffd54f'},
+deploy:{emoji:'🚀',name:'部署上線',compatible:['coder','manager'],color:'#4caf50'}
+};
+
+// === State ===
+let agents=[],tasks=[],simRunning=false,simTime=0,simInterval=null;
+let particles=[];
+const canvas=document.getElementById('sim-canvas');
+const ctx=canvas.getContext('2d');
+let canvasW,canvasH;
+
+function resizeCanvas(){
+const container=canvas.parentElement;
+canvas.width=container.clientWidth*window.devicePixelRatio;
+canvas.height=container.clientHeight*window.devicePixelRatio;
+canvas.style.width=container.clientWidth+'px';
+canvas.style.height=container.clientHeight+'px';
+ctx.scale(window.devicePixelRatio,window.devicePixelRatio);
+canvasW=container.clientWidth;
+canvasH=container.clientHeight;
+}
+window.addEventListener('resize',resizeCanvas);
+
+// === Agent Management ===
+function createAgent(name,role,skill){
+return{id:Date.now()+Math.floor(rng()*1000),name:name||`Agent_${agents.length+1}`,
+role:role,skill:skill||5,status:'idle',currentTask:null,
+x:0,y:0,tx:0,ty:0,progress:0,speed:AGENT_CONFIGS[role].speed*2};
+}
+
+function addAgent(name,role,skill){
+const a=createAgent(name,role,skill);
+a.x=80+(agents.length%4)*90;
+a.y=80+Math.floor(agents.length/4)*70;
+a.tx=a.x;a.ty=a.y;
+agents.push(a);
+renderAgents();updateStats();
+}
+
+function addRandomAgents(n){
+const roles=Object.keys(AGENT_CONFIGS);
+for(let i=0;i<n;i++)addAgent(null,roles[Math.floor(rng()*roles.length)],3+Math.floor(rng()*8));
+}
+
+function renderAgents(){
+const grid=document.getElementById('agent-grid');
+grid.innerHTML='';
+agents.forEach(a=>{
+const cfg=AGENT_CONFIGS[a.role];
+const card=document.createElement('div');
+card.className='agent-card'+(a.status==='working'?' working':a.status==='done'?' done':'');
+card.innerHTML=`<div class="status ${a.status}"></div>
+<div class="emoji">${cfg.emoji}</div>
+<div class="name">${a.name}</div>
+<div class="role">${cfg.name} Lv.${a.skill}</div>`;
+grid.appendChild(card);
+});
+}
+
+// === Task Management ===
+function createTask(name,type,difficulty,priority){
+return{id:Date.now()+Math.floor(rng()*1000),name:name||`Task_${tasks.length+1}`,
+type:type,difficulty:difficulty||2,priority:priority||'medium',
+status:'pending',assignedTo:null,progress:0,timeLeft:0};
+}
+
+function addTask(name,type,difficulty,priority){
+const t=createTask(name,type,difficulty,priority);
+tasks.push(t);
+renderTasks();updateStats();
+}
+
+function addRandomTasks(n){
+const types=Object.keys(TASK_CONFIGS);
+for(let i=0;i<n;i++)addTask(null,types[Math.floor(rng()*types.length)],
+1+Math.floor(rng()*4),['low','medium','high'][Math.floor(rng()*3)]);
+}
+
+function renderTasks(){
+const list=document.getElementById('task-list');
+list.innerHTML='';
+tasks.forEach(t=>{
+const cfg=TASK_CONFIGS[t.type];
+const item=document.createElement('div');
+item.className='task-item';
+const assigned=t.assignedTo?agents.find(a=>a.id===t.assignedTo):null;
+item.innerHTML=`<span class="task-type">${cfg.emoji} ${cfg.name}</span>
+<span class="task-name">${t.name}</span>
+<span class="task-priority ${t.priority}"></span>`;
+if(assigned)item.innerHTML+=`<span style="font-size:.7rem;color:${AGENT_CONFIGS[assigned.role].color}">${assigned.name}</span>`;
+list.appendChild(item);
+});
+}
+
+// === Simulation ===
+function startSimulation(){
+if(agents.length===0||tasks.filter(t=>t.status==='pending').length===0)return;
+simRunning=true;simTime=0;
+document.getElementById('btn-start').disabled=true;
+document.getElementById('btn-start').textContent='⏳ 模擬中...';
+document.getElementById('event-log').innerHTML='';
+addLog('system','🚀 模擬開始！');
+addLog('system',`${agents.length} 個 Agent、${tasks.length} 個任務啟動`);
+
+// Assign tasks
+assignTasks();
+
+simInterval=setInterval(()=>{
+simTime++;
+updateSimulation();
+drawVisualization();
+},200);
+
+updateStats();
+}
+
+function assignTasks(){
+const pending=tasks.filter(t=>t.status==='pending');
+pending.forEach(t=>{
+// Find best matching agent
+let bestAgent=null,bestScore=0;
+agents.forEach(a=>{
+if(a.status!=='idle')return;
+const cfg=TASK_CONFIGS[t.type];
+const compatible=cfg.compatible.includes(a.role);
+const skillBonus=a.skill/10;
+const difficultyPenalty=t.difficulty/4;
+const score=(compatible?3:0)+skillBonus-difficultyPenalty+(t.priority==='high'?.5:0);
+if(score>bestScore){bestScore=score;bestAgent=a;}
+});
+if(bestAgent){
+t.assignedTo=bestAgent.id;
+t.status='assigned';
+t.timeLeft=Math.ceil(t.difficulty*10/bestAgent.speed);
+bestAgent.status='working';
+bestAgent.currentTask=t.id;
+bestAgent.progress=0;
+addLog('agent',`🤖 ${bestAgent.name} 接受了任務 ${t.name}`);
+}
+});
+renderAgents();renderTasks();
+}
+
+function updateSimulation(){
+let allDone=true;
+tasks.forEach(t=>{
+if(t.status!=='working'&&t.status!=='assigned')return;
+const agent=agents.find(a=>a.id===t.assignedTo);
+if(!agent||agent.status!=='working')return;
+
+t.timeLeft--;
+agent.progress=Math.min(100,agent.progress+(5+agent.skill*2)/t.difficulty);
+
+if(t.timeLeft<=0){
+t.status='done';agent.status='idle';
+addLog('system',`✅ ${agent.name} 完成「${t.name}」！`);
+// Visual effect
+spawnParticles(agent.x,agent.y,TASK_CONFIGS[t.type].color);
+}else{
+if(simTime%3===0){
+addLog('agent',`⏳ ${agent.name} 進行「${t.name}」 (${100-t.timeLeft}% 時間)`);
+}
+}
+if(t.status!=='done')allDone=false;
+});
+
+// Reassign idle agents
+const idleAgents=agents.filter(a=>a.status==='idle');
+const pendingTasks=tasks.filter(t=>t.status==='assigned'||t.status==='pending');
+idleAgents.forEach(a=>{
+let bestTask=null,bestScore=-Infinity;
+pendingTasks.forEach(t=>{
+const cfg=TASK_CONFIGS[t.type];
+const compatible=cfg.compatible.includes(a.role);
+const score=(compatible?5:0)+a.skill/2+(t.priority==='high'?.5:0);
+if(score>bestScore){bestScore=score;bestTask=t;}
+});
+if(bestTask&&bestScore>0){
+bestTask.assignedTo=a.id;
+bestTask.status='assigned';
+bestTask.timeLeft=Math.ceil(bestTask.difficulty*10/a.speed);
+a.status='working';
+a.currentTask=bestTask.id;
+a.progress=0;
+addLog('agent',`🤖 ${a.name} 接受了「${bestTask.name}」`);
+}
+});
+
+renderAgents();renderTasks();updateStats();
+
+if(allDone){
+endSimulation();
+}
+
+drawVisualization();
+}
+
+function spawnParticles(x,y,color){
+for(let i=0;i<15;i++){
+particles.push({x,y,vx:(rng()-.5)*4,vy:(rng()-.5)*4,life:40,color,size:2+rng()*3});
+}
+}
+
+function drawVisualization(){
+ctx.clearRect(0,0,canvasW,canvasH);
+
+// Grid background
+ctx.strokeStyle='#1a1a3a';ctx.lineWidth=.5;
+for(let x=0;x<canvasW;x+=30){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,canvasH);ctx.stroke();}
+for(let y=0;y<canvasH;y+=30){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(canvasW,y);ctx.stroke();}
+
+// Draw task zones
+const zoneCount=Math.min(tasks.length,8);
+const zoneW=canvasW/4,zoneH=canvasH/2;
+tasks.slice(0,zoneCount).forEach((t,i)=>{
+const col=i%4,row=Math.floor(i/4);
+const zx=col*zoneW,zy=row*zoneH;
+const cfg=TASK_CONFIGS[t.type];
+const assigned=t.assignedTo?agents.find(a=>a.id===t.assignedTo):null;
+
+ctx.fillStyle=`${cfg.color}15`;ctx.strokeStyle=`${cfg.color}40`;ctx.lineWidth=1;
+ctx.fillRect(zx+10,zy+10,zoneW-20,zoneH-20);
+ctx.strokeRect(zx+10,zy+10,zoneW-20,zoneH-20);
+
+// Task label
+ctx.fillStyle=cfg.color;ctx.font='bold 11px sans-serif';
+ctx.fillText(`${cfg.emoji} ${t.name}`,zx+15,zy+28);
+
+// Status indicator
+if(t.status==='done'){
+ctx.fillStyle='#4caf50';ctx.fillRect(zx+zoneW-40,zy+18,20,4);
+}else if(t.status==='assigned'){
+ctx.fillStyle='#ffd54f';ctx.fillRect(zx+zoneW-40,zy+18,20*(1-t.timeLeft/(Math.ceil(t.difficulty*10/3))||1),4);
+}
+
+// Agent avatar in zone
+if(assigned){
+const aCfg=AGENT_CONFIGS[assigned.role];
+ctx.beginPath();ctx.arc(zx+30,zy+55,14,0,Math.PI*2);
+ctx.fillStyle=aCfg.color;ctx.fill();
+ctx.font='16px sans-serif';ctx.textAlign='center';
+ctx.fillText(aCfg.emoji,zx+30,zy+60);
+ctx.textAlign='left';
+ctx.fillStyle='#aaa';ctx.font='10px sans-serif';
+ctx.fillText(assigned.name,zx+30,zy+80);
+}
+});
+
+// Draw connections between agents
+agents.forEach(a=>{
+if(!a.currentTask)return;
+const t=tasks.find(tt=>tt.id===a.currentTask);
+if(!t)return;
+const col=tasks.indexOf(t)%4;
+const row=Math.floor(tasks.indexOf(t)/4);
+const tx=col*canvasW/4+canvasW/8;
+const ty=row*canvasH/2+canvasH/4;
+ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(tx,ty);
+ctx.strokeStyle=AGENT_CONFIGS[a.role].color+'60';ctx.lineWidth=1;
+ctx.stroke();
+});
+
+// Draw particles
+particles.forEach((p,i)=>{
+ctx.globalAlpha=p.life/40;
+ctx.fillStyle=p.color;
+ctx.beginPath();ctx.arc(p.x,p.y,p.size,0,Math.PI*2);ctx.fill();
+p.x+=p.vx;p.y+=p.vy;p.life--;
+if(p.life<=0)particles.splice(i,1);
+});
+ctx.globalAlpha=1;
+
+// Draw idle agents on left side
+let iy=80;
+agents.forEach(a=>{
+if(a.status==='idle'){
+a.x=40;a.y=iy;
+const cfg=AGENT_CONFIGS[a.role];
+ctx.beginPath();ctx.arc(a.x,a.y,18,0,Math.PI*2);
+ctx.fillStyle=cfg.color+'80';ctx.fill();
+ctx.strokeStyle=cfg.color;ctx.lineWidth=2;ctx.stroke();
+ctx.font='18px sans-serif';ctx.textAlign='center';
+ctx.fillText(cfg.emoji,a.x,a.y+5);
+ctx.textAlign='left';
+ctx.fillStyle='#aaa';ctx.font='10px sans-serif';
+ctx.fillText(a.name,a.x+22,a.y-3);
+iy+=60;
+}
+});
+
+// Draw working agents heading to their zones
+agents.forEach(a=>{
+if(a.status==='working'){
+const t=tasks.find(tt=>tt.id===a.currentTask);
+if(!t)return;
+const col=tasks.indexOf(t)%4;
+const row=Math.floor(tasks.indexOf(t)/4);
+const tx=col*canvasW/4+30;
+const ty=row*canvasH/2+55;
+a.x+=(tx-a.x)*.15;a.y+=(ty-a.y)*.15;
+const cfg=AGENT_CONFIGS[a.role];
+ctx.beginPath();ctx.arc(a.x,a.y,14,0,Math.PI*2);
+ctx.fillStyle=cfg.color;ctx.fill();
+ctx.font='14px sans-serif';ctx.textAlign='center';
+ctx.fillText(cfg.emoji,a.x,a.y+4);
+ctx.textAlign='left';
+
+// Progress arc
+ctx.beginPath();ctx.arc(a.x,a.y,16,0,Math.PI*2);
+ctx.strokeStyle=cfg.color+'40';ctx.lineWidth=2;ctx.stroke();
+ctx.beginPath();ctx.arc(a.x,a.y,16,-Math.PI/2,-Math.PI/2+(a.progress/100)*Math.PI*2);
+ctx.strokeStyle=cfg.color;ctx.lineWidth=2;ctx.stroke();
+}
+});
+}
+
+function endSimulation(){
+clearInterval(simInterval);simRunning=false;
+document.getElementById('btn-start').disabled=false;
+document.getElementById('btn-start').textContent='▶️ 重新開始';
+addLog('system','🎉 所有任務已完成！');
+document.getElementById('completion-banner').classList.add('show');
+setTimeout(()=>document.getElementById('completion-banner').classList.remove('show'),3000);
+renderAgents();renderTasks();updateStats();
+}
+
+function resetAll(){
+clearInterval(simInterval);simRunning=false;simTime=0;particles=[];
+agents=[];tasks=[];
+renderAgents();renderTasks();updateStats();
+ctx.clearRect(0,0,canvasW,canvasH);
+document.getElementById('event-log').innerHTML='';
+document.getElementById('btn-start').textContent='▶️ 開始模擬';
+document.getElementById('btn-start').disabled=true;
+addLog('system','🔄 已重置');
+}
+
+// === UI Helpers ===
+function showAddAgent(){document.getElementById('modal-agent').classList.add('show');}
+function showAddTask(){document.getElementById('modal-task').classList.add('show');}
+function closeModal(id){document.getElementById(id).classList.remove('show');}
+
+function confirmAddAgent(){
+const name=document.getElementById('agent-name').value;
+const role=document.getElementById('agent-role').value;
+const skill=parseInt(document.getElementById('agent-skill').value)||5;
+addAgent(name,role,skill);
+closeModal('modal-agent');
+document.getElementById('agent-name').value='';
+}
+
+function confirmAddTask(){
+const name=document.getElementById('task-name').value;
+const type=document.getElementById('task-type').value;
+const diff=parseInt(document.getElementById('task-difficulty').value);
+const prio=document.getElementById('task-priority').value;
+addTask(name,type,diff,prio);
+closeModal('modal-task');
+document.getElementById('task-name').value='';
+}
+
+function addLog(type,msg){
+const log=document.getElementById('event-log');
+const time=new Date().toLocaleTimeString('zh-TW',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
+const entry=document.createElement('div');
+entry.className='log-entry';
+entry.innerHTML=`<span class="time">[${time}]</span> ${msg}`;
+log.appendChild(entry);
+log.scrollTop=log.scrollHeight;
+}
+
+function updateStats(){
+const completed=tasks.filter(t=>t.status==='done').length;
+const total=tasks.length;
+const efficiency=total>0?Math.round(completed/total*100):0;
+document.getElementById('stat-agents').textContent=agents.length;
+document.getElementById('stat-tasks').textContent=total;
+document.getElementById('stat-completed').textContent=completed;
+document.getElementById('stat-efficiency').textContent=efficiency+'%';
+document.getElementById('stat-time').textContent=simTime+'s';
+
+const progressFill=document.getElementById('progress-fill');
+progressFill.style.width=(total>0?completed/total*100:0)+'%';
+
+document.getElementById('btn-start').disabled=!(agents.length>0&&tasks.some(t=>t.status==='pending'||t.status==='assigned'));
+}
+
+// === Init ===
+resizeCanvas();
+updateStats();
+addLog('system','👋 Multi-Agent 協作模擬器就緒！');
+addLog('system','📌 新增 Agent 和任務，然後點擊「開始模擬」');
+
+// Add some default agents and tasks
+setTimeout(()=>{
+addAgent('CodeBot','coder',7);
+addAgent('ResearchBot','researcher',6);
+addAgent('DesignBot','designer',5);
+addTask('開發新功能','coding',2,'high');
+addTask('市場調查','research',1,'medium');
+addTask('UI 設計','design',2,'medium');
+addTask('單元測試','testing',2,'low');
+},100);
+
+// Touch support
+canvas.addEventListener('touchmove',(e)=>{
+e.preventDefault();
+},{passive:false});
+</script>
+</body>
+</html>
